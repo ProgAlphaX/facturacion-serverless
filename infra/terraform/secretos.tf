@@ -31,3 +31,17 @@ resource "aws_ssm_parameter" "llave_privada" {
   tier  = "Standard"
   value = tls_private_key.firma.private_key_pem_pkcs8
 }
+
+# Valor fijo de la llave de API: CloudFront la agrega como cabecera al reenviar /api/* hacia API Gateway,
+# así la llave nunca llega al navegador. Serverless la lee de aquí al desplegar.
+resource "random_password" "llave_api" {
+  length  = 40
+  special = false
+}
+
+resource "aws_ssm_parameter" "llave_api" {
+  name  = "/facturacion/${var.entorno}/llave-api"
+  type  = "SecureString"
+  tier  = "Standard"
+  value = random_password.llave_api.result
+}
