@@ -1,0 +1,65 @@
+{
+  "fecha": "2026-12-05T13:53:37.319Z",
+  "escalones": [
+    {
+      "escalon": "e1_1rps",
+      "ritmo": 1,
+      "peticiones": 30,
+      "rps": 1,
+      "emitidas": 30,
+      "frenadas429": 0,
+      "errores5xx": 0,
+      "promedio_ms": 1263,
+      "p95_ms": 3311,
+      "p99_ms": 3827
+    },
+    {
+      "escalon": "e2_2rps",
+      "ritmo": 2,
+      "peticiones": 90,
+      "rps": 2,
+      "emitidas": 90,
+      "frenadas429": 0,
+      "errores5xx": 0,
+      "promedio_ms": 697,
+      "p95_ms": 952,
+      "p99_ms": 1240
+    },
+    {
+      "escalon": "e3_3rps",
+      "ritmo": 3,
+      "peticiones": 136,
+      "rps": 3.02,
+      "emitidas": 136,
+      "frenadas429": 0,
+      "errores5xx": 0,
+      "promedio_ms": 640,
+      "p95_ms": 794,
+      "p99_ms": 831
+    },
+    {
+      "escalon": "e4_4rps",
+      "ritmo": 4,
+      "peticiones": 181,
+      "rps": 4.02,
+      "emitidas": 181,
+      "frenadas429": 0,
+      "errores5xx": 0,
+      "promedio_ms": 651,
+      "p95_ms": 822,
+      "p99_ms": 1260
+    },
+    {
+      "escalon": "e5_6rps",
+      "ritmo": 6,
+      "peticiones": 181,
+      "rps": 6.03,
+      "emitidas": 162,
+      "frenadas429": 19,
+      "errores5xx": 0,
+      "promedio_ms": 551,
+      "p95_ms": 780,
+      "p99_ms": 1034
+    }
+  ]
+}
