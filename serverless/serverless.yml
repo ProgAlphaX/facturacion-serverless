@@ -845,6 +845,9 @@ resources:
         TreatMissingData: notBreaching
         AlarmActions:
           - arn:aws:sns:${aws:region}:${aws:accountId}:fe-${self:provider.stage}-alertas
+        # También avisa cuando el problema se resuelve (cierra la línea de tiempo del incidente)
+        OKActions:
+          - arn:aws:sns:${aws:region}:${aws:accountId}:fe-${self:provider.stage}-alertas
 
     AlarmaErroresLambda:
       Type: AWS::CloudWatch::Alarm
@@ -860,6 +863,9 @@ resources:
         ComparisonOperator: GreaterThanOrEqualToThreshold
         TreatMissingData: notBreaching
         AlarmActions:
+          - arn:aws:sns:${aws:region}:${aws:accountId}:fe-${self:provider.stage}-alertas
+        # También avisa cuando el problema se resuelve (cierra la línea de tiempo del incidente)
+        OKActions:
           - arn:aws:sns:${aws:region}:${aws:accountId}:fe-${self:provider.stage}-alertas
 
     # Panel de CloudWatch
