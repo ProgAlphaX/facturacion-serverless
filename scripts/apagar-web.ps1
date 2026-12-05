@@ -17,7 +17,13 @@ $raiz = Split-Path $PSScriptRoot -Parent
 
 & aws cloudformation describe-stacks --stack-name "fe-serverless-$Etapa" --profile $Perfil --region $Region *> $null
 if ($LASTEXITCODE -eq 0) {
-  Write-Host 'Eliminando la pila serverless...' -ForegroundColor Cyan
+  # CloudFormation no borra un bucket con archivos: se vacía antes la web publicada (se vuelve a subir al encender).
+  $bucketWeb = "fe-$Etapa-web-" + (& aws sts get-caller-identity --query Account --output text --profile $Perfil)
+  & aws s3api head-bucket --bucket $bucketWeb --profile $Perfil --region $Region *> $null
+  if ($LASTEXITCODE -eq 0) {
+    & aws s3 rm "s3://$bucketWeb" --recursive --only-show-errors --profile $Perfil --region $Region
+  }
+  Write-Host 'Eliminando la pila serverless (con CloudFront tarda de 5 a 15 minutos)...' -ForegroundColor Cyan
   Push-Location (Join-Path $raiz 'serverless')
   try {
     $env:AWS_PROFILE = $Perfil
