@@ -1,0 +1,44 @@
+{
+  "emisionDuranteFalla": {
+    "Codigo": 502,
+    "Estado": "ERROR_ENVIO",
+    "Segundos": 23.4
+  },
+  "emisionTrasRecuperar": {
+    "Codigo": 201,
+    "Estado": "ACEPTADO",
+    "Segundos": 6.0
+  },
+  "eventos": [
+    {
+      "Hora": "08:57:36",
+      "Segundos": 5,
+      "Evento": "SUNAT caída (enviar-sunat apunta a una dirección inexistente)"
+    },
+    {
+      "Hora": "08:57:59",
+      "Segundos": 29,
+      "Evento": "Emisión durante la caída: HTTP 502 · ERROR_ENVIO · 23.4 s (incluye 3 reintentos)"
+    },
+    {
+      "Hora": "08:58:26",
+      "Segundos": 56,
+      "Evento": "Alarma fe-dev-error-envio-sunat en ALARM: correo enviado por SNS (detección)"
+    },
+    {
+      "Hora": "08:58:31",
+      "Segundos": 61,
+      "Evento": "SUNAT restaurada"
+    },
+    {
+      "Hora": "08:58:37",
+      "Segundos": 67,
+      "Evento": "Primera emisión tras restaurar: HTTP 201 · ACEPTADO · 6 s (servicio recuperado)"
+    },
+    {
+      "Hora": "09:04:26",
+      "Segundos": 415,
+      "Evento": "Alarma fe-dev-error-envio-sunat de vuelta en OK: correo de resuelto"
+    }
+  ]
+}

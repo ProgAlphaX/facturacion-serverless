@@ -34,7 +34,8 @@ flowchart LR
 | `docker-compose.yml`     | Entorno local completo: API, SUNAT simulada, DynamoDB local y S3 local                     |
 | `docker-compose.aws.yml` | Versión para la EC2: API y SUNAT simulada con DynamoDB y S3 reales                         |
 | `serverless/`            | APF3: Lambdas, Step Functions, API Gateway, Cognito y CloudWatch (Serverless Framework)    |
-| `frontend/`              | Web local en Angular 22 que usa la API del APF3 (login, facturar y consultar)              |
+| `frontend/`              | Web en Angular 22 (login, facturar y consultar); en el PF se publica en S3 + CloudFront    |
+| `pruebas-carga/`         | Prueba de carga con k6 (`carga.js`) y resultados medidos (`resultados/`)                   |
 
 ## Estado del proyecto
 
@@ -57,6 +58,9 @@ flowchart LR
 | Web 5    | Consulta de comprobantes e historial local           | ✅     |
 | Web 6    | Listado y descargas desde AWS (2 rutas y 2 Lambdas nuevas) | ✅ |
 | Web 7    | Modo demo, scripts de encender/apagar, ensayo y cierre | ✅   |
+| PF 1     | Web publicada con S3 privado + CloudFront (OAC) y llave de API en SSM | ✅ |
+| PF 2     | Prueba de carga con k6 y prueba medida de tolerancia a fallos | ✅ |
+| PF 3     | FinOps (Pricing Calculator, Cost Explorer, TCO), informe 4.0 y tag `v1.0-pf` | ✅ |
 
 ## Requisitos
 
@@ -290,13 +294,13 @@ Para no generar costos al terminar: `npx serverless remove` en `serverless/` y d
 
 ```powershell
 cd serverless
-./scripts/simular-sunat-caida.ps1   # dispara la alarma y restaura todo
+./scripts/simular-sunat-caida.ps1   # apaga SUNAT hasta pulsar Enter; emite desde la web para disparar la alarma
 ./scripts/prueba-carga.ps1          # 2 emisiones/s durante 45 s; crea comprobantes de prueba
 ```
 
 ## Web local (carpeta `frontend/`)
 
-Interfaz en **Angular 22** para usar la API del APF3 sin Postman: iniciar sesión con Cognito, emitir facturas y boletas, y consultar cada comprobante. Corre solo en local (no se publica). Usa la misma API del APF3, más dos rutas para listar y descargar: el servidor de desarrollo reenvía `/api` a API Gateway agregando la llave de API, así el navegador no necesita CORS ni conoce la llave.
+Interfaz en **Angular 22** para usar la API del APF3 sin Postman: iniciar sesión con Cognito, emitir facturas y boletas, y consultar cada comprobante. Corre en local y, desde el Proyecto Final, también publicada en CloudFront (ver la sección siguiente). Usa la misma API del APF3, más dos rutas para listar y descargar: el servidor de desarrollo reenvía `/api` a API Gateway agregando la llave de API, así el navegador no necesita CORS ni conoce la llave.
 
 ```mermaid
 flowchart LR
@@ -332,6 +336,28 @@ El **modo demo** muestra una etiqueta «MODO DEMO», trae 12 comprobantes de mue
 
 Calidad: TypeScript estricto y ESLint sin `any` (`npm run typecheck`, `npm run lint`), más 95 pruebas (`npm test -- --watch=false`); el backend tiene 119 (`npm test` en `api/`). El detalle de arquitectura, estructura y límites conocidos está en [`frontend/README.md`](frontend/README.md).
 
+## Proyecto Final: web publicada, carga, fallos y costos
+
+`./scripts/preparar-web.ps1` despliega todo y publica la web: un bucket S3 **privado** que solo CloudFront puede leer (Origin Access Control) y una distribución que sirve la web por HTTPS y reenvía `/api/*` a API Gateway agregando la llave de API (el navegador solo maneja el JWT). La llave la genera Terraform y queda en SSM (`/facturacion/dev/llave-api`). La URL sale al final del script (salida `UrlWeb` de la pila); cambia si la pila se elimina y se vuelve a crear.
+
+```powershell
+./scripts/preparar-web.ps1                         # despliega y publica (≈ 8 min); muestra la URL de CloudFront
+./scripts/publicar-web.ps1                         # solo vuelve a compilar y subir la web
+./scripts/prueba-carga-k6.ps1                      # k6: 1, 2, 3, 4 y 6 emisiones/s (requiere k6)
+cd serverless; ./scripts/prueba-tolerancia-fallos.ps1   # corta SUNAT, mide alarma y recuperación
+cd ..; ./scripts/apagar-web.ps1                    # vacía el bucket web y elimina la pila (5–15 min por CloudFront)
+```
+
+Resultados medidos el 05/12/2026 (detalle en `pruebas-carga/resultados/`):
+
+| Prueba | Resultado |
+| --- | --- |
+| Carga con k6 (618 emisiones) | Hasta 4/s sin errores, p95 0,82 s; a 6/s, 19 respuestas 429 por el plan de uso y 0 errores 5xx |
+| Escalado | Lambda subió de 6 a 10 ejecuciones simultáneas (límite de la cuenta) y volvió a 0 |
+| Caída de SUNAT | 502 · ERROR_ENVIO tras 3 reintentos, alarma 17 s después, recuperación a los 66 s (meta RTO 30 min) |
+| Costo estimado (AWS Pricing Calculator) | 32,69 USD/mes para 25 000 comprobantes (0,0013 USD c/u); TCO a 3 años 77 % menor que el servidor propio |
+| Costo real del proyecto | 7,81 USD de 160 USD de créditos (Cost Explorer) |
+
 ## Integrantes
 
 | Integrante                     | Rol                                         | GitHub                                               |
@@ -341,3 +367,4 @@ Calidad: TypeScript estricto y ESLint sin `any` (`npm run typecheck`, `npm run l
 | Romina Ariadna Romero Rivas    | Extensiones recomendadas de VS Code         | [@Ariadna019](https://github.com/Ariadna019)         |
 | Camila Alesandra Borja Zegarra | Casos de prueba de validación (`ejemplos/`) | [@Camibz29](https://github.com/Camibz29)             |
 | Rony Laura Luna                | Guía de contribución (`CONTRIBUTING.md`)    | [@ronylaural-ux](https://github.com/ronylaural-ux)   |
+| Jose Jhonatan Santamaria Damian | Reglas de negocio SUNAT y catálogos        | —                                                    |

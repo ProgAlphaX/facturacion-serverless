@@ -1,7 +1,7 @@
 #Requires -Version 7
 <#
-Deja listo el backend para usar la web local con AWS: despliega la pila serverless, crea (o actualiza) el usuario de
-Cognito y escribe frontend/.env.local con la URL de la API, el cliente de Cognito y la llave de API.
+Deja todo listo para usar la web con AWS: despliega la pila serverless, crea (o actualiza) el usuario de Cognito,
+escribe frontend/.env.local y publica la web en CloudFront (publicar-web.ps1).
 
 Uso (desde la raíz del repositorio):
   ./scripts/preparar-web.ps1
@@ -82,7 +82,11 @@ $contenido = @(
 ) -join "`n"
 [System.IO.File]::WriteAllText($destino, $contenido + "`n", [System.Text.UTF8Encoding]::new($false))
 
+# ── 5. Web en CloudFront ────────────────────────────────────────────────────
+& (Join-Path $PSScriptRoot 'publicar-web.ps1') -Perfil $Perfil -Region $Region -Etapa $Etapa
+
 Write-Host ''
 Write-Host 'Listo. La configuración quedó en frontend/.env.local (ignorado por git).' -ForegroundColor Green
-Write-Host 'Siguiente paso:  cd frontend; npm start   (http://localhost:4200, entra con el usuario y la contraseña de arriba)'
+Write-Host "Web pública:     $(Get-SalidaPila 'UrlWeb')   (CloudFront tarda unos minutos la primera vez)"
+Write-Host 'Web local:       cd frontend; npm start   (http://localhost:4200)'
 Write-Host 'Al terminar:     ./scripts/apagar-web.ps1' -ForegroundColor Yellow

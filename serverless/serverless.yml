@@ -697,8 +697,10 @@ resources:
       Type: AWS::ApiGateway::ApiKey
       DependsOn: EtapaApi
       Properties:
-        Name: fe-${self:provider.stage}-llave-cliente-v2
+        Name: fe-${self:provider.stage}-llave-cliente-v3
         Enabled: true
+        # Valor fijo (lo genera Terraform) para que CloudFront pueda enviarlo como cabecera
+        Value: ${ssm:/facturacion/${self:provider.stage}/llave-api}
 
     LlaveEnPlan:
       Type: AWS::ApiGateway::UsagePlanKey
@@ -706,6 +708,123 @@ resources:
         KeyId: !Ref LlaveApi
         KeyType: API_KEY
         UsagePlanId: !Ref PlanDeUso
+
+    # ── Web (Angular) publicada con S3 privado + CloudFront ──────────────────
+    # /api/* se reenvía a API Gateway con la llave como cabecera: sin CORS y sin llave en el navegador.
+    BucketWeb:
+      Type: AWS::S3::Bucket
+      Properties:
+        BucketName: fe-${self:provider.stage}-web-${aws:accountId}
+        PublicAccessBlockConfiguration:
+          BlockPublicAcls: true
+          BlockPublicPolicy: true
+          IgnorePublicAcls: true
+          RestrictPublicBuckets: true
+        BucketEncryption:
+          ServerSideEncryptionConfiguration:
+            - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+        OwnershipControls:
+          Rules:
+            - ObjectOwnership: BucketOwnerEnforced
+
+    AccesoCloudFrontWeb:
+      Type: AWS::CloudFront::OriginAccessControl
+      Properties:
+        OriginAccessControlConfig:
+          Name: fe-${self:provider.stage}-web-oac
+          OriginAccessControlOriginType: s3
+          SigningBehavior: always
+          SigningProtocol: sigv4
+
+    # Rutas de Angular (/comprobantes/123) → index.html; los archivos (con punto) se sirven tal cual
+    FuncionRutasWeb:
+      Type: AWS::CloudFront::Function
+      Properties:
+        Name: fe-${self:provider.stage}-rutas-web
+        AutoPublish: true
+        FunctionConfig: { Comment: Rutas de la SPA hacia index.html, Runtime: cloudfront-js-2.0 }
+        FunctionCode: |
+          function handler(event) {
+            var req = event.request;
+            if (req.uri.indexOf('.') === -1) { req.uri = '/index.html'; }
+            return req;
+          }
+
+    # /api/comprobantes → /comprobantes (la etapa /dev la pone el OriginPath)
+    FuncionQuitarApi:
+      Type: AWS::CloudFront::Function
+      Properties:
+        Name: fe-${self:provider.stage}-quitar-api
+        AutoPublish: true
+        FunctionConfig: { Comment: Quita el prefijo /api antes de ir a API Gateway, Runtime: cloudfront-js-2.0 }
+        FunctionCode: |
+          function handler(event) {
+            var req = event.request;
+            req.uri = req.uri.replace(/^\/api/, '') || '/';
+            return req;
+          }
+
+    DistribucionWeb:
+      Type: AWS::CloudFront::Distribution
+      Properties:
+        DistributionConfig:
+          Enabled: true
+          Comment: fe-${self:provider.stage} web de facturación
+          DefaultRootObject: index.html
+          HttpVersion: http2and3
+          PriceClass: PriceClass_100
+          Origins:
+            - Id: web
+              DomainName: !GetAtt BucketWeb.RegionalDomainName
+              OriginAccessControlId: !GetAtt AccesoCloudFrontWeb.Id
+              S3OriginConfig: { OriginAccessIdentity: '' }
+            - Id: api
+              DomainName: !Join ['', [!Ref ApiFacturacion, '.execute-api.', !Ref 'AWS::Region', '.amazonaws.com']]
+              OriginPath: /${self:provider.stage}
+              CustomOriginConfig: { OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2] }
+              OriginCustomHeaders:
+                - HeaderName: x-api-key
+                  HeaderValue: ${ssm:/facturacion/${self:provider.stage}/llave-api}
+          DefaultCacheBehavior:
+            TargetOriginId: web
+            ViewerProtocolPolicy: redirect-to-https
+            Compress: true
+            CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6          # Managed-CachingOptimized
+            ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03 # Managed-SecurityHeadersPolicy
+            FunctionAssociations:
+              - EventType: viewer-request
+                FunctionARN: !GetAtt FuncionRutasWeb.FunctionMetadata.FunctionARN
+          CacheBehaviors:
+            - PathPattern: /api/*
+              TargetOriginId: api
+              ViewerProtocolPolicy: https-only
+              AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+              CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad          # Managed-CachingDisabled
+              OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac  # Managed-AllViewerExceptHostHeader
+              FunctionAssociations:
+                - EventType: viewer-request
+                  FunctionARN: !GetAtt FuncionQuitarApi.FunctionMetadata.FunctionARN
+
+    # Solo esta distribución puede leer el bucket
+    PoliticaBucketWeb:
+      Type: AWS::S3::BucketPolicy
+      Properties:
+        Bucket: !Ref BucketWeb
+        PolicyDocument:
+          Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Principal: { Service: cloudfront.amazonaws.com }
+              Action: s3:GetObject
+              Resource: !Sub '${BucketWeb.Arn}/*'
+              Condition:
+                StringEquals:
+                  AWS:SourceArn: !Sub 'arn:aws:cloudfront::${AWS::AccountId}:distribution/${DistribucionWeb}'
+            - Effect: Deny
+              Principal: '*'
+              Action: s3:*
+              Resource: [!GetAtt BucketWeb.Arn, !Sub '${BucketWeb.Arn}/*']
+              Condition: { Bool: { aws:SecureTransport: 'false' } }
 
     # Alarmas: avisan por correo mediante el tema SNS que crea Terraform
     AlarmaErrorEnvio:
@@ -726,6 +845,9 @@ resources:
         TreatMissingData: notBreaching
         AlarmActions:
           - arn:aws:sns:${aws:region}:${aws:accountId}:fe-${self:provider.stage}-alertas
+        # También avisa cuando el problema se resuelve (cierra la línea de tiempo del incidente)
+        OKActions:
+          - arn:aws:sns:${aws:region}:${aws:accountId}:fe-${self:provider.stage}-alertas
 
     AlarmaErroresLambda:
       Type: AWS::CloudWatch::Alarm
@@ -741,6 +863,9 @@ resources:
         ComparisonOperator: GreaterThanOrEqualToThreshold
         TreatMissingData: notBreaching
         AlarmActions:
+          - arn:aws:sns:${aws:region}:${aws:accountId}:fe-${self:provider.stage}-alertas
+        # También avisa cuando el problema se resuelve (cierra la línea de tiempo del incidente)
+        OKActions:
           - arn:aws:sns:${aws:region}:${aws:accountId}:fe-${self:provider.stage}-alertas
 
     # Panel de CloudWatch
@@ -761,3 +886,9 @@ resources:
       Value: !Ref ClienteApi
     LlaveApiId:
       Value: !Ref LlaveApi
+    UrlWeb:
+      Value: !Join ['', ['https://', !GetAtt DistribucionWeb.DomainName]]
+    BucketWebNombre:
+      Value: !Ref BucketWeb
+    DistribucionWebId:
+      Value: !Ref DistribucionWeb
